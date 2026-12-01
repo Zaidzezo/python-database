@@ -3,8 +3,10 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from storage import load_documents, save_documents
+from exceptions import CorruptedJsonError, OsLevelError
 from atlasdb import AtlasDB
 
 
@@ -27,6 +29,27 @@ class TestStorage(unittest.TestCase):
     def test_load_does_not_create_a_file(self):
         load_documents("does_not_exist")
         self.assertFalse(os.path.exists(os.path.join("data", "does_not_exist.json")))
+
+    def test_load_corrupted_json_raises_corruptedjsonerror(self):
+        path = os.path.join("data", "broken.json")
+        os.makedirs("data", exist_ok=True)
+        with open(path, "w") as f:
+            f.write("{this is not valid json")
+
+        with self.assertRaises(CorruptedJsonError):
+            load_documents("broken")
+
+    def test_load_empty_file_raises_corruptedjsonerror(self):
+        # An empty file is not valid JSON either (json.load needs at
+        # least "{}"), so this must be treated as corrupted, not as
+        # "no documents."
+        path = os.path.join("data", "empty.json")
+        os.makedirs("data", exist_ok=True)
+        with open(path, "w") as f:
+            f.write("")
+
+        with self.assertRaises(CorruptedJsonError):
+            load_documents("empty")
 
     # --- save_documents: basic behavior ---
 
@@ -59,8 +82,28 @@ class TestStorage(unittest.TestCase):
         with open(os.path.join("data", "users.json")) as f:
             on_disk = json.load(f)
 
-        # The old "1" entry must be gone, not merged in alongside "2".
         self.assertEqual(on_disk, {"2": {"_id": "2", "name": "Sara"}})
+
+    def test_save_os_error_raises_oslevelerror(self):
+        # Simulate a real disk/permission failure without actually
+        # needing a full disk or restricted permissions: patch the
+        # one call that touches the OS at the critical step.
+        with patch("storage.os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OsLevelError):
+                save_documents("users", {"1": {"_id": "1"}})
+
+    def test_save_os_error_does_not_corrupt_real_file(self):
+        # The real file must be untouched if the swap step fails --
+        # this is the whole point of writing to a temp file first.
+        save_documents("users", {"1": {"_id": "1", "name": "Ali"}})
+
+        with patch("storage.os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OsLevelError):
+                save_documents("users", {"2": {"_id": "2", "name": "Sara"}})
+
+        with open(os.path.join("data", "users.json")) as f:
+            on_disk = json.load(f)
+        self.assertEqual(on_disk, {"1": {"_id": "1", "name": "Ali"}})
 
     # --- round trip ---
 
@@ -79,13 +122,6 @@ class TestStorage(unittest.TestCase):
 
 
 class TestCollectionPersistsAcrossRestart(unittest.TestCase):
-    """
-    Integration-level checks: these go through Collection/AtlasDB, not
-    storage.py directly, to confirm insert/update/delete actually call
-    save_documents at the right point -- not just that storage.py itself
-    works in isolation.
-    """
-
     def setUp(self):
         self._original_cwd = os.getcwd()
         self._temp_dir = tempfile.mkdtemp()
@@ -100,8 +136,6 @@ class TestCollectionPersistsAcrossRestart(unittest.TestCase):
         users1 = db1.collection("users")
         doc_id = users1.insert_document({"name": "Ali"})
 
-        # Simulate a restart: a brand-new AtlasDB/Collection, not a reused
-        # in-memory object, so this only passes if data actually came off disk.
         db2 = AtlasDB()
         users2 = db2.collection("users")
 
