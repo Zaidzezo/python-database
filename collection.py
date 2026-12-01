@@ -4,6 +4,7 @@ import math
 from query import validate_query, match_query
 from storage import load_documents, save_documents
 
+
 class Collection:
     def __init__(self, name):
         self.name = name
@@ -51,16 +52,22 @@ class Collection:
             _id = uuid.uuid4()
 
         duplicate["_id"] = str(_id)
-        self._documents[str(_id)] = duplicate
-        save_documents(self.name, self._documents)
+
+        documents_copy = self._documents.copy()
+        documents_copy[str(_id)] = duplicate
+
+        save_documents(self.name, documents_copy)
+        self._documents = documents_copy
 
         return str(_id)
 
     def retrieve_document(self, _id):
         if not isinstance(_id, str):
             raise TypeError("Document _id must be a string")
+
         if not _id:
             raise ValueError("Document _id cannot be empty")
+
         if _id not in self._documents:
             raise KeyError(f"Document with _id '{_id}' not found")
 
@@ -69,38 +76,56 @@ class Collection:
     def update_document(self, _id, updates):
         if not isinstance(_id, str):
             raise TypeError("Document _id must be a string")
+
         if not _id:
             raise ValueError("Document _id cannot be empty")
+
         if _id not in self._documents:
             raise KeyError(f"Document with _id '{_id}' not found")
+
         if not isinstance(updates, dict):
             raise TypeError("Updates must be a dictionary")
+
         if not self._is_json_compatible(updates):
             raise TypeError("Updates must contain only JSON-compatible values")
+
         if "_id" in updates:
             raise ValueError("Updates cannot contain '_id' field")
 
-        copied = copy.deepcopy(self._documents[_id])
-        copied.update(copy.deepcopy(updates))
-        self._documents[_id] = copied
-        save_documents(self.name, self._documents)
-        return copy.deepcopy(copied)
-    
+        documents_copy = self._documents.copy()
+
+        updated_document = copy.deepcopy(self._documents[_id])
+        updated_document.update(copy.deepcopy(updates))
+
+        documents_copy[_id] = updated_document
+
+        save_documents(self.name, documents_copy)
+        self._documents = documents_copy
+
+        return copy.deepcopy(updated_document)
+
     def delete_document(self, _id):
         if not isinstance(_id, str):
             raise TypeError("Document _id must be a string")
+
         if not _id:
             raise ValueError("Document _id cannot be empty")
+
         if _id not in self._documents:
             raise KeyError(f"Document with _id '{_id}' not found")
-        
-        del self._documents[_id]    
-        save_documents(self.name, self._documents)
+
+        documents_copy = self._documents.copy()
+        del documents_copy[_id]
+
+        save_documents(self.name, documents_copy)
+        self._documents = documents_copy
 
     def find(self, query):
         matching_documents = []
         validate_query(query)
+
         for doc in self._documents.values():
             if match_query(doc, query):
                 matching_documents.append(copy.deepcopy(doc))
+
         return matching_documents
