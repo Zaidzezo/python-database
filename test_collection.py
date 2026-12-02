@@ -2,9 +2,11 @@ import os
 import shutil
 import tempfile
 import unittest
+import copy
+from unittest.mock import patch
 
 from atlasdb import AtlasDB
-from exceptions import UnsupportedOperatorError
+from exceptions import UnsupportedOperatorError, OsLevelError
 
 
 class IsolatedStorageTestCase(unittest.TestCase):
@@ -171,6 +173,25 @@ class TestInsertDocument(IsolatedStorageTestCase):
         self.assertEqual(original, original_before)
         self.assertNotIn("_id", original)
 
+    def test_failed_insert_does_not_modify_memory_or_disk(self):
+        self.collection.insert_document({"name": "existing"})
+
+        original_state = copy.deepcopy(self.collection._documents)
+
+        with patch(
+            "collection.save_documents",
+            side_effect=OsLevelError("disk full")
+        ) as mock_save:
+            with self.assertRaises(OsLevelError):
+                self.collection.insert_document({"name": "new"})
+
+        mock_save.assert_called_once()
+
+        self.assertEqual(self.collection._documents, original_state)
+
+        reloaded = AtlasDB().collection("test_collection")
+        self.assertEqual(reloaded._documents, original_state)
+
 
 class TestRetrieveDocument(IsolatedStorageTestCase):
     """Test retrieval of documents from a Collection."""
@@ -308,6 +329,31 @@ class TestUpdateDocument(IsolatedStorageTestCase):
         original = self.collection._documents[document_id]
         self.assertEqual(original["age"], 31)
 
+    def test_failed_update_does_not_modify_memory_or_disk(self):
+        document_id = self.collection.insert_document({
+            "name": "Ali",
+            "age": 16
+        })
+
+        original_state = copy.deepcopy(self.collection._documents)
+
+        with patch(
+            "collection.save_documents",
+            side_effect=OsLevelError("disk full")
+        ) as mock_save:
+            with self.assertRaises(OsLevelError):
+                self.collection.update_document(
+                    document_id,
+                    {"age": 17}
+                )
+
+        mock_save.assert_called_once()
+
+        self.assertEqual(self.collection._documents, original_state)
+
+        reloaded = AtlasDB().collection("test_collection")
+        self.assertEqual(reloaded._documents, original_state)
+
 
 class TestDeleteDocument(IsolatedStorageTestCase):
     """Test deletion of documents from a Collection."""
@@ -370,6 +416,28 @@ class TestDeleteDocument(IsolatedStorageTestCase):
 
         self.assertEqual(stored["settings"], {"theme": "dark"})
         self.assertEqual(stored["tags"], ["database"])
+
+    def test_failed_delete_does_not_modify_memory_or_disk(self):
+        document_id = self.collection.insert_document({
+            "name": "Ali",
+            "age": 16
+        })
+
+        original_state = copy.deepcopy(self.collection._documents)
+
+        with patch(
+            "collection.save_documents",
+            side_effect=OsLevelError("disk full")
+        ) as mock_save:
+            with self.assertRaises(OsLevelError):
+                self.collection.delete_document(document_id)
+
+        mock_save.assert_called_once()
+
+        self.assertEqual(self.collection._documents, original_state)
+
+        reloaded = AtlasDB().collection("test_collection")
+        self.assertEqual(reloaded._documents, original_state)
 
 
 class TestFindDocuments(IsolatedStorageTestCase):
@@ -438,6 +506,20 @@ class TestFindDocuments(IsolatedStorageTestCase):
         results = self.collection.find({"name": {"foo": "bar"}})
         self.assertEqual(results, [])
 
+    def test_find_returns_complete_documents(self):
+        results = self.collection.find({"name": "Sara"})
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["name"], "Sara")
+        self.assertEqual(results[0]["age"], 17)
+        self.assertIn("_id", results[0])
+
+    def test_find_preserves_encounter_order(self):
+        results = self.collection.find({})
+
+        names = [doc["name"] for doc in results]
+
+        self.assertEqual(names, ["Zaid", "Sara", "Omar"])
 
 if __name__ == "__main__":
     unittest.main()

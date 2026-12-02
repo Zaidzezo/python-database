@@ -68,6 +68,22 @@ class TestMatchQueryEquality(unittest.TestCase):
         query = {"name": "Zaid", "age": 99}
         self.assertFalse(match_query(document, query))
 
+    def test_empty_nested_query_matches_dictionary(self):
+        document = {"metadata": {"theme": "dark"}}
+        query = {"metadata": {}}
+
+        self.assertTrue(match_query(document, query))
+
+    def test_empty_nested_query_does_not_match_non_dictionary(self):
+        values = ["Ali", 25, None, [1, 2], True]
+
+        for value in values:
+            with self.subTest(value=value):
+                document = {"metadata": value}
+                query = {"metadata": {}}
+
+                self.assertFalse(match_query(document, query))
+
 
 class TestMatchQueryOperators(unittest.TestCase):
     """Test $gt, $lt, $gte, $lte and combined operator conditions."""
@@ -247,6 +263,17 @@ class TestValidateQuery(unittest.TestCase):
         # Not just $and specifically -- any unrecognized top-level $-key.
         with self.assertRaises(UnsupportedOperatorError):
             validate_query({"$nonexistent": "whatever"})
+
+    def test_non_string_field_names_raise_invalidqueryerror(self):
+        invalid_queries = [
+            {1: "Zaid"},
+            {"user": {1: "Zaid"}}
+        ]
+
+        for query in invalid_queries:
+            with self.subTest(query=query):
+                with self.assertRaises(InvalidQueryError):
+                    validate_query(query)
 
 
 class TestApplyOperator(unittest.TestCase):
