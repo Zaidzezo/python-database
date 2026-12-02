@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import copy
 from unittest.mock import patch
+from uuid import UUID
 
 from atlasdb import AtlasDB
 from exceptions import UnsupportedOperatorError, OsLevelError
@@ -85,6 +86,34 @@ class TestJSONCompatibility(IsolatedStorageTestCase):
                 self.assertFalse(
                     self.collection._is_json_compatible(value)
                 )
+
+    def test_circular_dictionary_is_rejected(self):
+        document = {}
+        document["self"] = document
+
+        self.assertFalse(
+            self.collection._is_json_compatible(document)
+        )
+
+    def test_circular_list_is_rejected(self):
+        values = []
+        values.append(values)
+
+        self.assertFalse(
+            self.collection._is_json_compatible(values)
+        )
+
+    def test_shared_references_are_json_compatible(self):
+        shared = {"language": "Python"}
+
+        document = {
+            "primary": shared,
+            "secondary": shared
+        }
+
+        self.assertTrue(
+            self.collection._is_json_compatible(document)
+        )
 
 
 class TestInsertDocument(IsolatedStorageTestCase):
@@ -191,6 +220,45 @@ class TestInsertDocument(IsolatedStorageTestCase):
 
         reloaded = AtlasDB().collection("test_collection")
         self.assertEqual(reloaded._documents, original_state)
+
+    def test_insert_rejects_circular_document(self):
+        document = {"name": "Ali"}
+        document["metadata"] = document
+
+        with self.assertRaises(TypeError):
+            self.collection.insert_document(document)
+
+        self.assertEqual(self.collection._documents, {})
+
+    def test_uuid_collision_generates_new_id(self):
+        existing_id = self.collection.insert_document(
+            {"name": "Existing"}
+        )
+
+        collision_id = UUID(existing_id)
+        new_id = UUID("00000000-0000-0000-0000-000000000001")
+
+        with patch(
+            "collection.uuid.uuid4",
+            side_effect=[collision_id, new_id]
+        ) as mock_uuid:
+            inserted_id = self.collection.insert_document(
+                {"name": "New"}
+            )
+
+        mock_uuid.assert_called()
+        self.assertEqual(inserted_id, str(new_id))
+        self.assertEqual(len(self.collection._documents), 2)
+
+        self.assertEqual(
+            self.collection.retrieve_document(existing_id)["name"],
+            "Existing"
+        )
+
+        self.assertEqual(
+            self.collection.retrieve_document(inserted_id)["name"],
+            "New"
+        )
 
 
 class TestRetrieveDocument(IsolatedStorageTestCase):

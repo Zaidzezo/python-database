@@ -51,6 +51,39 @@ class TestAtlasDB(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.collection(" users ")
 
+    def test_collection_rejects_unsafe_names(self):
+        invalid_names = [
+            "../outside",
+            r"..\outside",
+            "/tmp/outside",
+            r"C:\outside",
+            "users/data",
+            "users\\data",
+            "bad\x00name",
+            "users.data",
+            "",
+            "   ",
+            " users ",
+        ]
+
+        for name in invalid_names:
+            with self.subTest(name=repr(name)):
+                with self.assertRaises(ValueError):
+                    self.db.collection(name)
+
+    def test_collection_accepts_safe_names(self):
+        valid_names = [
+            "users",
+            "user_profiles",
+            "user-data",
+            "Users2026",
+        ]
+
+        for name in valid_names:
+            with self.subTest(name=name):
+                collection = self.db.collection(name)
+                self.assertEqual(collection.name, name)
+
 
 if __name__ == "__main__":
     unittest.main()

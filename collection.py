@@ -10,25 +10,39 @@ class Collection:
         self.name = name
         self._documents = load_documents(name)
 
-    def _is_json_compatible(self, value):
+    def _is_json_compatible(self, value, _active=None):
+        if _active is None:
+            _active = set()
+
         if value is None or isinstance(value, (str, bool, int)):
             return True
 
         if isinstance(value, float):
             return math.isfinite(value)
 
-        if isinstance(value, list):
-            return all(
-                self._is_json_compatible(item)
-                for item in value
-            )
+        if isinstance(value, (list, dict)):
+            object_id = id(value)
 
-        if isinstance(value, dict):
-            return all(
-                isinstance(key, str)
-                and self._is_json_compatible(item)
-                for key, item in value.items()
-            )
+            if object_id in _active:
+                return False
+
+            _active.add(object_id)
+
+            try:
+                if isinstance(value, list):
+                    return all(
+                        self._is_json_compatible(item, _active)
+                        for item in value
+                    )
+
+                return all(
+                    isinstance(key, str)
+                    and self._is_json_compatible(item, _active)
+                    for key, item in value.items()
+                )
+
+            finally:
+                _active.remove(object_id)
 
         return False
 

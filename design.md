@@ -100,13 +100,13 @@ Requirements:
 
 ## 7. Atomicity and Data Integrity
 
-AtlasDB should protect stored data against incomplete writes.
+V1 uses temporary-file writing followed by atomic file replacement to prevent incomplete writes from directly corrupting the existing database file.
 
-If a write is interrupted by a power failure, recovery should leave the database in a consistent state rather than expose partially written or corrupted documents.
+The intended behavior is that a failed replacement leaves the previous database file untouched.
 
-For an update, the intended behavior is that the database retains either the previous complete state or the new complete state, not a partially applied update.
+V1 does not guarantee durability against sudden power failure or provide crash-recovery mechanisms.
 
-The storage and recovery mechanisms needed to achieve this guarantee will be investigated and implemented during development.
+These stronger guarantees, including fsync and recovery strategies, are deferred to V2.
 
 ## 8. Error Handling
 

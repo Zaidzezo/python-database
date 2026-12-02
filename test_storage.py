@@ -51,6 +51,34 @@ class TestStorage(unittest.TestCase):
         with self.assertRaises(CorruptedJsonError):
             load_documents("empty")
 
+    def test_load_os_error_raises_oslevelerror(self):
+        path = os.path.join("data", "users.json")
+        os.makedirs("data", exist_ok=True)
+
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{}")
+
+        with patch(
+            "builtins.open",
+            side_effect=PermissionError("permission denied")
+        ):
+            with self.assertRaises(OsLevelError) as context:
+                load_documents("users")
+
+        self.assertIsInstance(context.exception.__cause__, PermissionError)
+
+    def test_load_invalid_utf8_raises_corruptedjsonerror(self):
+        path = os.path.join("data", "invalid.json")
+        os.makedirs("data", exist_ok=True)
+
+        with open(path, "wb") as f:
+            f.write(b"\xff\xfe\xff")
+
+        with self.assertRaises(CorruptedJsonError) as context:
+            load_documents("invalid")
+
+        self.assertIsInstance(context.exception.__cause__, UnicodeDecodeError)
+
     # --- save_documents: basic behavior ---
 
     def test_save_creates_data_directory(self):
@@ -104,6 +132,18 @@ class TestStorage(unittest.TestCase):
         with open(os.path.join("data", "users.json")) as f:
             on_disk = json.load(f)
         self.assertEqual(on_disk, {"1": {"_id": "1", "name": "Ali"}})
+
+    def test_save_os_error_cleans_up_temp_file(self):
+        with patch(
+            "storage.os.replace",
+            side_effect=OSError("disk full")
+        ):
+            with self.assertRaises(OsLevelError):
+                save_documents("users", {"1": {"_id": "1"}})
+
+        temp_path = os.path.join("data", "users.json.tmp")
+
+        self.assertFalse(os.path.exists(temp_path))
 
     # --- round trip ---
 

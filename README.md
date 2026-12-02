@@ -23,9 +23,27 @@ The goal is to understand and implement the fundamental mechanisms behind a data
 
 ## Project Status
 
-AtlasDB is in its initial development stage. The design and implementation are evolving as the project progresses.
+AtlasDB V1 implements:
 
-The goals described here are planned capabilities, not a statement that these features are already implemented.
+- Named collections with independent document storage.
+- JSON-compatible document validation.
+- Automatically generated UUID identifiers.
+- CRUD operations.
+- A query engine supporting equality, comparison operators, implicit AND, and nested OR expressions.
+- Persistent JSON storage.
+- Atomic temporary-file replacement.
+- Explicit storage and query error handling.
+- Automated tests covering normal behavior and failure cases.
+
+### Current Limitations
+
+- Single-process, single-machine operation.
+- Linear query execution without indexes.
+- No transaction system.
+- No replication or distributed execution.
+- No guaranteed crash recovery after sudden power failure.
+
+Advanced storage reliability, indexing, and performance optimization are planned for future versions.
 
 ## Scope
 

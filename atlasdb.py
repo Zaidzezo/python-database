@@ -1,4 +1,5 @@
 from collection import Collection
+import re
 
 class AtlasDB:
     def __init__(self):
@@ -7,8 +8,11 @@ class AtlasDB:
     def collection(self, name):
         if not isinstance(name, str):
             raise TypeError("Collection name must be a string")
-        if not name or name != name.strip():
-            raise ValueError("Collection name cannot be empty or contain leading/trailing whitespace")
+
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise ValueError(
+                "Collection name may only contain letters, numbers, underscores, and hyphens"
+            )
 
         if name not in self._collections:
             self._collections[name] = Collection(name)
