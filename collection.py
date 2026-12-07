@@ -4,13 +4,15 @@ import math
 from query import validate_query, match_query
 from storage import load_documents, save_documents
 
+MAX_NESTING_DEPTH = 100
 
 class Collection:
     def __init__(self, name):
         self.name = name
-        self._documents = load_documents(name)
+        self._storage_name = name.casefold()
+        self._documents = load_documents(self._storage_name)
 
-    def _is_json_compatible(self, value, _active=None):
+    def _is_json_compatible(self, value, _active=None, _depth=0):
         if _active is None:
             _active = set()
 
@@ -21,6 +23,9 @@ class Collection:
             return math.isfinite(value)
 
         if isinstance(value, (list, dict)):
+            if _depth > MAX_NESTING_DEPTH:
+                return False
+
             object_id = id(value)
 
             if object_id in _active:
@@ -31,13 +36,13 @@ class Collection:
             try:
                 if isinstance(value, list):
                     return all(
-                        self._is_json_compatible(item, _active)
+                        self._is_json_compatible(item, _active, _depth + 1)
                         for item in value
                     )
 
                 return all(
                     isinstance(key, str)
-                    and self._is_json_compatible(item, _active)
+                    and self._is_json_compatible(item, _active, _depth + 1)
                     for key, item in value.items()
                 )
 
@@ -45,7 +50,7 @@ class Collection:
                 _active.remove(object_id)
 
         return False
-
+    
     def insert_document(self, document):
         if type(document) is not dict:
             raise TypeError("document should be a dictionary")
@@ -58,19 +63,21 @@ class Collection:
                 "document must contain only JSON-compatible values"
             )
 
+        latest_documents = load_documents(self._storage_name)
+
         duplicate = copy.deepcopy(document)
 
         _id = uuid.uuid4()
 
-        while str(_id) in self._documents:
+        while str(_id) in latest_documents:
             _id = uuid.uuid4()
 
         duplicate["_id"] = str(_id)
 
-        documents_copy = self._documents.copy()
+        documents_copy = latest_documents.copy()
         documents_copy[str(_id)] = duplicate
 
-        save_documents(self.name, documents_copy)
+        save_documents(self._storage_name, documents_copy)
         self._documents = documents_copy
 
         return str(_id)
@@ -82,11 +89,14 @@ class Collection:
         if not _id:
             raise ValueError("Document _id cannot be empty")
 
-        if _id not in self._documents:
+        latest_documents = load_documents(self._storage_name)
+        self._documents = latest_documents
+
+        if _id not in latest_documents:
             raise KeyError(f"Document with _id '{_id}' not found")
 
-        return copy.deepcopy(self._documents[_id])
-
+        return copy.deepcopy(latest_documents[_id])
+    
     def update_document(self, _id, updates):
         if not isinstance(_id, str):
             raise TypeError("Document _id must be a string")
@@ -94,26 +104,30 @@ class Collection:
         if not _id:
             raise ValueError("Document _id cannot be empty")
 
-        if _id not in self._documents:
-            raise KeyError(f"Document with _id '{_id}' not found")
-
         if not isinstance(updates, dict):
             raise TypeError("Updates must be a dictionary")
 
         if not self._is_json_compatible(updates):
-            raise TypeError("Updates must contain only JSON-compatible values")
+            raise TypeError(
+                "Updates must contain only JSON-compatible values"
+            )
 
         if "_id" in updates:
             raise ValueError("Updates cannot contain '_id' field")
 
-        documents_copy = self._documents.copy()
+        latest_documents = load_documents(self._storage_name)
 
-        updated_document = copy.deepcopy(self._documents[_id])
+        if _id not in latest_documents:
+            raise KeyError(f"Document with _id '{_id}' not found")
+
+        documents_copy = latest_documents.copy()
+
+        updated_document = copy.deepcopy(latest_documents[_id])
         updated_document.update(copy.deepcopy(updates))
 
         documents_copy[_id] = updated_document
 
-        save_documents(self.name, documents_copy)
+        save_documents(self._storage_name, documents_copy)
         self._documents = documents_copy
 
         return copy.deepcopy(updated_document)
@@ -125,21 +139,28 @@ class Collection:
         if not _id:
             raise ValueError("Document _id cannot be empty")
 
-        if _id not in self._documents:
+        latest_documents = load_documents(self._storage_name)
+
+        if _id not in latest_documents:
             raise KeyError(f"Document with _id '{_id}' not found")
 
-        documents_copy = self._documents.copy()
+        documents_copy = latest_documents.copy()
         del documents_copy[_id]
 
-        save_documents(self.name, documents_copy)
+        save_documents(self._storage_name, documents_copy)
         self._documents = documents_copy
 
     def find(self, query):
-        matching_documents = []
         validate_query(query)
 
-        for doc in self._documents.values():
+        latest_documents = load_documents(self._storage_name)
+        self._documents = latest_documents
+
+        matching_documents = []
+
+        for doc in latest_documents.values():
             if match_query(doc, query):
                 matching_documents.append(copy.deepcopy(doc))
 
         return matching_documents
+    

@@ -12,7 +12,17 @@ users = db.collection("users")
 products = db.collection("products")
 ```
 
-Requesting an existing collection returns the same instance. Collection names must be non-empty strings without leading or trailing whitespace.
+Requesting an existing collection returns the same instance.
+Collection names must match `[A-Za-z0-9_-]+`.
+
+Names are case-insensitive for collection identity and storage.
+AtlasDB uses a canonical case-folded name internally.
+
+Windows-reserved device names, including CON, PRN, AUX, NUL,
+COM1–COM9 and LPT1–LPT9, are rejected.
+
+These restrictions prevent unsafe filesystem paths and provide
+consistent collection identity across supported operating systems.
 
 **Responsibilities:**
 - `AtlasDB`: manages the collection registry.

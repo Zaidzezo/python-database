@@ -1,4 +1,5 @@
 from exceptions import InvalidQueryError, UnsupportedOperatorError
+import math
 
 operators = {
     "$gt": lambda a, b: a > b,
@@ -17,9 +18,9 @@ def validate_query(query, operators=operators):
             raise InvalidQueryError("Query field names must be strings.")
 
         if key == "$or":
-            if not isinstance(value, list):
+            if not isinstance(value, list) or not value:
                 raise InvalidQueryError(
-                    "$or operator requires a list of queries."
+                    "$or operator requires a non-empty list of queries."
                 )
 
             for subquery in value:
@@ -46,9 +47,34 @@ def validate_query(query, operators=operators):
                         f"Operand must be a number or string, got {type(operand)}"
                     )
 
+                if type(operand) is float and not math.isfinite(operand):
+                    raise InvalidQueryError(
+                    "Numeric query operands must be finite."
+                    )
+
         elif isinstance(value, dict):
             validate_query(value)
 
+def values_equal(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+
+    if isinstance(a, list) and isinstance(b, list):
+        return (
+            len(a) == len(b)
+            and all(values_equal(x, y) for x, y in zip(a, b))
+        )
+
+    if isinstance(a, dict) and isinstance(b, dict):
+        return all(
+        key in a and values_equal(a[key], value)
+        for key, value in b.items()
+    )
+
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+
+    return type(a) is type(b) and a == b
 
 def evaluate_query(document, key, value):
     if key == "$or":
@@ -89,10 +115,7 @@ def evaluate_query(document, key, value):
         if key not in document:
             return False
 
-        if isinstance(document[key], bool) != isinstance(value, bool):
-            return False
-
-        return document[key] == value
+        return values_equal(document[key], value)
 
 
 def match_query(document, query):

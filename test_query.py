@@ -84,6 +84,29 @@ class TestMatchQueryEquality(unittest.TestCase):
 
                 self.assertFalse(match_query(document, query))
 
+    def test_dictionary_inside_array_uses_partial_matching(self):
+        document = {
+            "users": [
+                {"age": 16, "city": "Amman", "active": True}
+            ]
+        }
+
+        matching_query = {
+            "users": [{"age": 16}]
+        }
+
+        non_matching_query = {
+            "users": [{"age": 17}]
+        }
+
+        boolean_number_query = {
+            "users": [{"active": 1}]
+        }
+
+        self.assertTrue(match_query(document, matching_query))
+        self.assertFalse(match_query(document, non_matching_query))
+        self.assertFalse(match_query(document, boolean_number_query))
+
 
 class TestMatchQueryOperators(unittest.TestCase):
     """Test $gt, $lt, $gte, $lte and combined operator conditions."""
@@ -208,10 +231,10 @@ class TestValidateQuery(unittest.TestCase):
             validate_query("not a dict")
 
     def test_valid_simple_query_raises_nothing(self):
-        validate_query({"name": "Zaid"})  # should not raise
+        validate_query({"name": "Zaid"})
 
     def test_valid_operator_query_raises_nothing(self):
-        validate_query({"age": {"$gt": 20}})  # should not raise
+        validate_query({"age": {"$gt": 20}})
 
     def test_unsupported_operator_raises_unsupportedoperatorerror(self):
         with self.assertRaises(UnsupportedOperatorError):
@@ -238,14 +261,11 @@ class TestValidateQuery(unittest.TestCase):
             validate_query({"user": {"age": {"$bad_op": 1}}})
 
     def test_unsupported_operator_is_subclass_of_invalidqueryerror(self):
-        # Confirms the exception hierarchy from the design doc.
         self.assertTrue(issubclass(UnsupportedOperatorError, InvalidQueryError))
         self.assertTrue(issubclass(InvalidQueryError, QueryError))
         self.assertTrue(issubclass(QueryError, AtlasDBError))
 
     def test_validation_runs_on_malformed_query_with_no_documents(self):
-        # The point of upfront validation: it must raise even though
-        # there is nothing to scan. match_query is never reached.
         with self.assertRaises(UnsupportedOperatorError):
             validate_query({"age": {"$nope": 1}})
 
@@ -254,13 +274,10 @@ class TestValidateQuery(unittest.TestCase):
             validate_query({"$and": [{"name": "Zaid"}, {"name": "Sara"}]})
 
     def test_or_subquery_containing_and_raises_unsupportedoperatorerror(self):
-        # $and nested inside a validated $or branch must also be caught,
-        # not just at the top level.
         with self.assertRaises(UnsupportedOperatorError):
             validate_query({"$or": [{"$and": [{"name": "Zaid"}]}]})
 
     def test_arbitrary_unknown_dollar_key_raises_unsupportedoperatorerror(self):
-        # Not just $and specifically -- any unrecognized top-level $-key.
         with self.assertRaises(UnsupportedOperatorError):
             validate_query({"$nonexistent": "whatever"})
 
@@ -274,6 +291,27 @@ class TestValidateQuery(unittest.TestCase):
             with self.subTest(query=query):
                 with self.assertRaises(InvalidQueryError):
                     validate_query(query)
+
+    def test_validate_query_rejects_non_finite_numeric_operands(self):
+        invalid_numbers = [
+            float("nan"),
+            float("inf"),
+            float("-inf")
+        ]
+
+        comparison_operators = ["$gt", "$gte", "$lt", "$lte"]
+
+        for operator in comparison_operators:
+            for number in invalid_numbers:
+                with self.subTest(operator=operator, number=number):
+                    with self.assertRaises(InvalidQueryError):
+                        validate_query({
+                            "age": {operator: number}
+                        })
+
+    def test_empty_or_list_raises_invalidqueryerror(self):
+        with self.assertRaises(InvalidQueryError):
+            validate_query({"$or": []})
 
 
 class TestApplyOperator(unittest.TestCase):

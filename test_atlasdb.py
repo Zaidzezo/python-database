@@ -84,6 +84,32 @@ class TestAtlasDB(unittest.TestCase):
                 collection = self.db.collection(name)
                 self.assertEqual(collection.name, name)
 
+    def test_collection_rejects_windows_reserved_names(self):
+        from unittest.mock import patch
+
+        reserved_names = [
+            "CON", "PRN", "AUX", "NUL",
+            *[f"COM{i}" for i in range(1, 10)],
+            *[f"LPT{i}" for i in range(1, 10)],
+            "COM¹", "COM²", "COM³",
+            "LPT¹", "LPT²", "LPT³",
+            "con", "nul"
+        ]
+
+        db = AtlasDB()
+
+        with patch("atlasdb.Collection"):
+            for name in reserved_names:
+                with self.subTest(name=name):
+                    with self.assertRaises(ValueError):
+                        db.collection(name)
+
+    def test_collection_names_are_case_insensitive(self):
+        users_lower = self.db.collection("users")
+        users_upper = self.db.collection("Users")
+
+        self.assertIs(users_lower, users_upper)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,17 @@
 from collection import Collection
 import re
 
+WINDOWS_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    "COM1", "COM2", "COM3", "COM4", "COM5",
+    "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
+    "LPT6", "LPT7", "LPT8", "LPT9",
+    "COM¹", "COM²", "COM³",
+    "LPT¹", "LPT²", "LPT³"
+}
+
+
 class AtlasDB:
     def __init__(self):
         self._collections = {}
@@ -14,7 +25,14 @@ class AtlasDB:
                 "Collection name may only contain letters, numbers, underscores, and hyphens"
             )
 
-        if name not in self._collections:
-            self._collections[name] = Collection(name)
+        normalized_name = name.casefold()
 
-        return self._collections[name]
+        if normalized_name.upper() in WINDOWS_RESERVED_NAMES:
+            raise ValueError(
+                f"Collection name '{name}' is reserved by Windows"
+            )
+
+        if normalized_name not in self._collections:
+            self._collections[normalized_name] = Collection(name)
+
+        return self._collections[normalized_name]

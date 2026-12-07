@@ -115,6 +115,17 @@ class TestJSONCompatibility(IsolatedStorageTestCase):
             self.collection._is_json_compatible(document)
         )
 
+    def test_excessively_nested_document_is_rejected(self):
+        nested_value = "deep"
+
+        for _ in range(101):
+            nested_value = [nested_value]
+
+        document = {"payload": nested_value}
+
+        with self.assertRaises(TypeError):
+            self.collection.insert_document(document)
+
 
 class TestInsertDocument(IsolatedStorageTestCase):
     """Test insertion of documents into a Collection."""
@@ -588,6 +599,39 @@ class TestFindDocuments(IsolatedStorageTestCase):
         names = [doc["name"] for doc in results]
 
         self.assertEqual(names, ["Zaid", "Sara", "Omar"])
+
+    def test_find_distinguishes_booleans_from_numbers_inside_arrays(self):
+        true_id = self.collection.insert_document({"scores": [True]})
+        one_id = self.collection.insert_document({"scores": [1]})
+
+        false_id = self.collection.insert_document({"scores": [False]})
+        zero_id = self.collection.insert_document({"scores": [0]})
+
+        true_results = self.collection.find({"scores": [True]})
+        one_results = self.collection.find({"scores": [1]})
+
+        false_results = self.collection.find({"scores": [False]})
+        zero_results = self.collection.find({"scores": [0]})
+
+        self.assertEqual(
+            [doc["_id"] for doc in true_results],
+            [true_id]
+        )
+
+        self.assertEqual(
+            [doc["_id"] for doc in one_results],
+            [one_id]
+        )
+
+        self.assertEqual(
+            [doc["_id"] for doc in false_results],
+            [false_id]
+        )
+
+        self.assertEqual(
+            [doc["_id"] for doc in zero_results],
+            [zero_id]
+        )
 
 if __name__ == "__main__":
     unittest.main()
