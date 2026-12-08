@@ -1,17 +1,34 @@
-# AtlasDB — Initial Design
+# AtlasDB — Database Design
 
 ## 1. Overview
 
-AtlasDB is a single-node document database built from scratch in Python. Its purpose is to explore how database engines work internally, including document management, persistent storage, query processing, indexing, and data reliability.
+AtlasDB is a single-node document database built from scratch in Python.
 
-The initial goal is to build a functional database that supports basic CRUD operations and preserves data across program restarts.
+Its purpose is to explore database-engine internals, including document management, persistent storage, query processing, data validation and reliability.
+
+V1 provides:
+
+- Named collections.
+- JSON-compatible document storage.
+- Automatically generated UUID identifiers.
+- CRUD operations.
+- A dictionary-based query engine.
+- Persistent JSON storage.
+- Atomic file replacement.
+- Explicit database exceptions.
+- Configurable storage directories.
+- Persisted collection discovery.
+
+The implementation prioritizes correctness, predictable behavior, and data integrity over performance.
 
 ## 2. Document Model
 
-A document is a collection of key-value pairs. Each document has a unique identifier (`_id`) and can contain the following value types:
+A document is a collection of key-value pairs.
+
+Every document has a unique `_id` field and supports JSON-compatible values:
 
 - Integer
-- Float
+- Finite float
 - String
 - Boolean
 - Null
@@ -19,9 +36,13 @@ A document is a collection of key-value pairs. Each document has a unique identi
 - Object
 - Nested objects
 
-Documents use a JSON-compatible data model.
+Dictionary keys must be strings.
 
-Example document:
+Circular references, unsupported Python values, and nesting beyond the maximum supported depth are rejected.
+
+The maximum document nesting depth is 100 levels.
+
+Example:
 
 ```json
 {
@@ -36,119 +57,272 @@ Example document:
 }
 ```
 
-The `_id` field uniquely identifies each document.
+## 3. Collections
 
-## 3. Document Identifiers
+AtlasDB supports multiple named collections.
 
-AtlasDB will generate document identifiers automatically using UUIDs.
+Collections have case-insensitive identity and use canonical case-folded names for storage.
+
+Collection names must match:
+
+```text
+[A-Za-z0-9_-]+
+```
+
+Windows-reserved device names are rejected, including CON, PRN, AUX, NUL, COM1–COM9 and LPT1–LPT9.
+
+Requesting an existing collection from the same `AtlasDB` instance returns the cached collection object.
+
+An instantiated collection does not necessarily have a persisted file. A collection becomes persisted when a document is written.
+
+### Collection Discovery
+
+Persisted collections can be discovered with:
+
+```python
+db.list_collections()
+```
+
+The method returns sorted canonical collection names based on valid JSON collection filenames in the configured storage directory.
+
+Missing storage directories return an empty list.
+
+Invalid filenames, directories and symlinks are excluded from discovery.
+
+## 4. Database Configuration
+
+AtlasDB accepts an optional storage directory:
+
+```python
+from atlasdb import AtlasDB
+
+# Default directory
+db = AtlasDB()
+
+# Custom directory
+db = AtlasDB(data_dir="./my_database")
+```
+
+The default storage directory is:
+
+```text
+./data
+```
+
+The directory is resolved when the `AtlasDB` instance is constructed.
+
+Changing the process working directory after construction does not change the resolved path.
+
+Both strings and path-like objects are accepted.
+
+The storage directory is created when a write operation requires it.
+
+## 5. Document Identifiers
+
+AtlasDB generates document identifiers automatically using UUIDs.
 
 Requirements:
 
 - Callers cannot choose document IDs when inserting documents.
 - Callers cannot change a document's ID through an update.
 - Every stored document must have a unique ID.
-- If an ID collision occurs, AtlasDB must generate another ID rather than overwrite an existing document.
+- If an ID collision occurs, AtlasDB generates another ID rather than overwriting an existing document.
 
-## 4. CRUD Operations
+## 6. CRUD Operations
 
-AtlasDB will support the following basic operations.
+CRUD operations are implemented by `Collection`.
 
 ### Insert
 
-Create and store a new document.
+```python
+user_id = users.insert_document({
+    "name": "Ali",
+    "age": 16
+})
+```
 
-AtlasDB generates its ID and ensures that it does not replace an existing document.
+- The input must be a dictionary.
+- Caller-supplied `_id` values are rejected.
+- Document values must be JSON-compatible.
+- AtlasDB generates a UUID.
+- The document is persisted before the in-memory state is updated.
+- The generated ID is returned.
 
 ### Retrieve
 
-Retrieve a document using its ID.
+```python
+user = users.retrieve_document(user_id)
+```
 
-If the requested document does not exist, the operation will raise an appropriate exception.
+- The ID must be a non-empty string.
+- A missing document raises `KeyError`.
+- The returned document is a deep copy.
 
 ### Update
 
-Modify an existing document's fields.
+```python
+users.update_document(user_id, {"age": 17})
+```
 
-- The document's ID cannot be changed.
-- If the target document does not exist, the operation will raise an exception.
-- The update must not unintentionally modify unrelated fields.
-
-The exact semantics of full updates versus partial updates will be defined during implementation.
+- The ID must be a non-empty string.
+- Updates must be a dictionary containing JSON-compatible values.
+- The `_id` field cannot be updated.
+- The target document must exist.
+- Updates use a shallow dictionary merge.
+- Unspecified top-level fields remain unchanged.
+- Nested dictionaries are replaced as values, not recursively merged.
+- The updated document is returned as a deep copy.
 
 ### Delete
 
-Remove an existing document from the database.
+```python
+users.delete_document(user_id)
+```
 
-The behavior of deletion when the requested document does not exist will be specified during implementation.
+- The ID must be a non-empty string.
+- The target document must exist.
+- A missing document raises `KeyError`.
+- The deletion is persisted before the in-memory state is updated.
 
-## 5. Querying
+## 7. Querying
 
-The initial version will support basic document operations.
+AtlasDB provides document filtering through:
 
-The supported query conditions and filtering syntax have not yet been defined. These will be decided before implementing the query functionality.
+```python
+users.find(query)
+```
 
-## 6. Persistent Storage
+Supported query functionality includes:
 
-AtlasDB must persist documents on disk.
+- Equality.
+- `$gt`, `$gte`, `$lt`, `$lte`.
+- Implicit AND.
+- `$or`.
+- Nested dictionary matching.
+- Nested `$or` expressions.
+- Empty queries.
 
-Requirements:
+Queries use a linear scan rather than indexes.
 
-- Data must survive normal program shutdown and restart.
-- Data must remain available after the machine restarts.
-- The database must handle file and storage errors.
-- The storage mechanism must be designed and implemented as part of AtlasDB rather than delegated to an existing database engine.
+The full query language, comparison semantics, validation rules and return contract are documented in `query-engine.md`.
 
-## 7. Atomicity and Data Integrity
+## 8. Persistent Storage
 
-V1 uses temporary-file writing followed by atomic file replacement to prevent incomplete writes from directly corrupting the existing database file.
+AtlasDB uses JSON files for persistence.
+
+Each collection is stored in a separate file:
+
+```text
+data/
+    users.json
+    products.json
+    orders.json
+```
+
+Each JSON file stores the collection's documents.
+
+The storage layer is responsible for reading, writing, validating and discovering persisted collections.
+
+### Write Process
+
+The write process follows these steps:
+
+1. Load the latest persisted collection.
+2. Create the modified document dictionary.
+3. Write the updated data to a temporary file.
+4. Replace the original collection file using `os.replace()`.
+5. Update the in-memory collection state.
+
+This prevents incomplete writes from directly replacing the previous collection file.
+
+### Data Validation
+
+Stored JSON is validated during loading.
+
+The storage layer detects:
+
+- Malformed JSON.
+- Invalid UTF-8 data.
+- Duplicate JSON object keys.
+- Non-finite numeric values.
+- Invalid root structures.
+- Documents that are not dictionaries.
+- Missing document identifiers.
+- Document IDs that do not match their storage keys.
+
+### Storage Errors
+
+Storage-related errors are represented through the database exception hierarchy.
+
+```text
+AtlasDBError
+└── StorageError
+    ├── CorruptedJsonError
+    └── OsLevelError
+```
+
+## 9. Atomicity and Data Integrity
+
+V1 uses temporary-file writing followed by atomic file replacement.
 
 The intended behavior is that a failed replacement leaves the previous database file untouched.
 
-V1 does not guarantee durability against sudden power failure or provide crash-recovery mechanisms.
+V1 does not guarantee durability against sudden power failure and does not provide crash-recovery mechanisms.
 
-These stronger guarantees, including fsync and recovery strategies, are deferred to V2.
+The storage implementation reloads persisted state before document operations, supporting sequential access across separate database instances using the same directory.
 
-## 8. Error Handling
+Simultaneous concurrent-write safety is not guaranteed.
 
-AtlasDB will use Python exceptions to communicate errors to callers.
+## 10. Error Handling
 
-Exceptions should identify the actual problem rather than provide only a generic failure message.
+AtlasDB uses Python exceptions to communicate errors.
 
-Potential error cases include:
+The main database exception hierarchy is:
 
-- Requested document not found.
-- Invalid document data.
-- Invalid operation or input.
-- Storage read or write failure.
-- ID collision.
+```text
+AtlasDBError
+├── QueryError
+│   └── InvalidQueryError
+│       └── UnsupportedOperatorError
+└── StorageError
+    ├── CorruptedJsonError
+    └── OsLevelError
+```
 
-The exception types and exact behavior for each case will be defined during implementation.
+Built-in exceptions such as `TypeError`, `ValueError` and `KeyError` are also used for invalid input and missing documents.
 
-## 9. Initial Scope
+Errors should identify the actual problem rather than provide only a generic failure message.
 
-The initial version focuses on:
+## 11. Current Limitations
 
-- A single database process on one machine.
-- JSON-compatible documents.
-- Automatically generated UUID identifiers.
-- Basic CRUD operations.
-- Persistent storage.
-- Explicit error handling.
-- Automated tests for correctness and edge cases.
+V1 is intentionally limited to:
 
-Distributed storage, replication, advanced transaction support, and production-grade performance are outside the initial scope.
+- A single-node database.
+- JSON-based file persistence.
+- Whole-collection file rewrites.
+- Linear-scan queries.
+- No indexing or query optimizer.
+- No transaction system.
+- No guaranteed simultaneous concurrent-write safety.
+- No replication or distributed execution.
+- No guaranteed crash recovery after sudden power failure.
 
-## 10. Development Principles
+These limitations are outside the scope of V1.
+
+## 12. Development Principles
 
 - Implement the database engine from scratch.
 - Understand the reasoning behind each design decision.
 - Prioritize correctness and data integrity before performance.
-- Test normal behavior, invalid inputs, and failure cases.
+- Test normal behavior, invalid inputs and failure cases.
 - Measure performance before introducing optimizations.
-- Document design changes and their reasons.
+- Keep database responsibilities separate from user interfaces.
+- Document architectural changes and their reasons.
 
-## 11. Project Status
+## 13. Project Status
 
-This document describes the intended behavior of AtlasDB's initial version. It does not claim that these features have already been implemented.
+AtlasDB V1 was released on December 7, 2026.
 
-The design may evolve as implementation and testing reveal limitations or new requirements.
+The current development work extends the database with configurable storage directories and persisted collection discovery.
+
+Future development may include indexing, B+ trees, query optimization, concurrency control, expanded APIs and a command-line interface.

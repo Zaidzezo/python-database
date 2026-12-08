@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from storage import load_documents, save_documents
+from storage import load_documents, save_documents, list_collections
 from exceptions import CorruptedJsonError, OsLevelError
 from atlasdb import AtlasDB
 
@@ -339,6 +339,52 @@ class TestStorage(unittest.TestCase):
             "disk full"
         )
 
+    def test_list_collections_returns_sorted_valid_files_only(self):
+        save_documents("users", {})
+        save_documents("products", {})
+
+        with open(
+            os.path.join("data", "ignored.json.tmp"),
+            "w"
+        ) as f:
+            f.write("temporary")
+
+        with open(
+            os.path.join("data", "invalid.name.json"),
+            "w"
+        ) as f:
+            f.write("{}")
+
+        os.makedirs(
+            os.path.join("data", "directory.json")
+        )
+
+        self.assertEqual(
+            list_collections(),
+            ["products", "users"]
+        )
+
+
+    def test_list_collections_missing_directory_returns_empty_list(self):
+        self.assertFalse(os.path.exists("data"))
+
+        self.assertEqual(list_collections(), [])
+
+        self.assertFalse(os.path.exists("data"))
+
+
+    def test_list_collections_os_error_raises_oslevelerror(self):
+        with patch(
+            "storage.os.scandir",
+            side_effect=PermissionError("permission denied")
+        ):
+            with self.assertRaises(OsLevelError) as context:
+                list_collections()
+
+        self.assertIsInstance(
+            context.exception.__cause__,
+            PermissionError
+        )
 
 class TestCollectionPersistsAcrossRestart(unittest.TestCase):
     def setUp(self):

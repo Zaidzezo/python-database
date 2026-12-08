@@ -1,7 +1,15 @@
 import json
-import os
-from exceptions import CorruptedJsonError, OsLevelError
 import math
+import os
+from pathlib import Path
+
+from exceptions import CorruptedJsonError, OsLevelError
+from collection_names import is_canonical_collection_name
+
+
+def _collection_file_path(name, data_dir):
+    return Path(data_dir) / f"{name}.json"
+
 
 def _reject_non_finite_constant(value):
     raise CorruptedJsonError(
@@ -32,8 +40,8 @@ def _reject_duplicate_keys(pairs):
 
     return result
 
-def load_documents(name):
-    path = os.path.join("data", f"{name}.json")
+def load_documents(name, data_dir="data"):
+    path = _collection_file_path(name, data_dir)
 
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -74,34 +82,76 @@ def load_documents(name):
 
     except FileNotFoundError:
         return {}
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise CorruptedJsonError(
-            f"{path} contains malformed or corrupted data: {e}"
-        ) from e
-    except OSError as e:
-        raise OsLevelError(f"Failed to load {path}: {e}") from e
-    
-def save_documents(name, documents):
-    path = os.path.join("data", f"{name}.json")
-    temp_path = path + ".tmp"
+            f"{path} contains malformed or corrupted data: {exc}"
+        ) from exc
+
+    except OSError as exc:
+        raise OsLevelError(
+            f"Failed to load {path}: {exc}"
+        ) from exc
+
+
+def save_documents(name, documents, data_dir="data"):
+    path = _collection_file_path(name, data_dir)
+    temp_path = path.with_name(f"{path.name}.tmp")
+
     succeeded = False
 
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(path.parent, exist_ok=True)
 
         with open(temp_path, "w", encoding="utf-8") as f:
             json.dump(documents, f, indent=4)
+
         os.replace(temp_path, path)
         succeeded = True
-        
-    except OSError as e:
-        raise OsLevelError(f"Failed to save {path}: {e}") from e
+
+    except OSError as exc:
+        raise OsLevelError(
+            f"Failed to save {path}: {exc}"
+        ) from exc
 
     finally:
         if not succeeded:
             try:
                 os.remove(temp_path)
+
             except FileNotFoundError:
                 pass
+
             except OSError:
                 pass
+
+def list_collections(data_dir="data"):
+    directory = Path(data_dir)
+
+    try:
+        with os.scandir(directory) as entries:
+            names = []
+
+            for entry in entries:
+                if not entry.name.endswith(".json"):
+                    continue
+
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+
+                name = entry.name[:-5]
+
+                if not is_canonical_collection_name(name):
+                    continue
+
+                names.append(name)
+
+    except FileNotFoundError:
+        return []
+
+    except OSError as exc:
+        raise OsLevelError(
+            f"Failed to list collections in {directory}: {exc}"
+        ) from exc
+
+    return sorted(names)

@@ -1,38 +1,34 @@
-from collection import Collection
-import re
+from pathlib import Path
 
-WINDOWS_RESERVED_NAMES = {
-    "CON", "PRN", "AUX", "NUL",
-    "COM1", "COM2", "COM3", "COM4", "COM5",
-    "COM6", "COM7", "COM8", "COM9",
-    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
-    "LPT6", "LPT7", "LPT8", "LPT9",
-    "COM¹", "COM²", "COM³",
-    "LPT¹", "LPT²", "LPT³"
-}
+from collection import Collection
+from collection_names import normalize_collection_name
+from storage import list_collections as list_persisted_collections
 
 
 class AtlasDB:
-    def __init__(self):
+    def __init__(self, data_dir="data"):
+        if isinstance(data_dir, str) and not data_dir:
+            raise ValueError("data_dir cannot be an empty string")
+
+        try:
+            self._data_dir = Path(data_dir).expanduser().resolve()
+        except TypeError as exc:
+            raise TypeError(
+                "data_dir must be a string or path-like object"
+            ) from exc
+
         self._collections = {}
 
     def collection(self, name):
-        if not isinstance(name, str):
-            raise TypeError("Collection name must be a string")
-
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-            raise ValueError(
-                "Collection name may only contain letters, numbers, underscores, and hyphens"
-            )
-
-        normalized_name = name.casefold()
-
-        if normalized_name.upper() in WINDOWS_RESERVED_NAMES:
-            raise ValueError(
-                f"Collection name '{name}' is reserved by Windows"
-            )
+        normalized_name = normalize_collection_name(name)
 
         if normalized_name not in self._collections:
-            self._collections[normalized_name] = Collection(name)
+            self._collections[normalized_name] = Collection(
+                name,
+                data_dir=self._data_dir
+            )
 
         return self._collections[normalized_name]
+
+    def list_collections(self):
+        return list_persisted_collections(self._data_dir)

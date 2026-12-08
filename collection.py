@@ -1,16 +1,22 @@
 import uuid
 import copy
 import math
+from pathlib import Path
+
 from query import validate_query, match_query
 from storage import load_documents, save_documents
 
 MAX_NESTING_DEPTH = 100
 
 class Collection:
-    def __init__(self, name):
+    def __init__(self, name, data_dir="data"):
         self.name = name
         self._storage_name = name.casefold()
-        self._documents = load_documents(self._storage_name)
+        self._data_dir = Path(data_dir).expanduser().resolve()
+        self._documents = load_documents(
+            self._storage_name,
+            self._data_dir
+        )
 
     def _is_json_compatible(self, value, _active=None, _depth=0):
         if _active is None:
@@ -63,7 +69,7 @@ class Collection:
                 "document must contain only JSON-compatible values"
             )
 
-        latest_documents = load_documents(self._storage_name)
+        latest_documents = load_documents(self._storage_name, self._data_dir)
 
         duplicate = copy.deepcopy(document)
 
@@ -77,7 +83,11 @@ class Collection:
         documents_copy = latest_documents.copy()
         documents_copy[str(_id)] = duplicate
 
-        save_documents(self._storage_name, documents_copy)
+        save_documents(
+            self._storage_name,
+            documents_copy,
+            self._data_dir
+        )
         self._documents = documents_copy
 
         return str(_id)
@@ -89,7 +99,7 @@ class Collection:
         if not _id:
             raise ValueError("Document _id cannot be empty")
 
-        latest_documents = load_documents(self._storage_name)
+        latest_documents = load_documents(self._storage_name, self._data_dir)
         self._documents = latest_documents
 
         if _id not in latest_documents:
@@ -115,7 +125,7 @@ class Collection:
         if "_id" in updates:
             raise ValueError("Updates cannot contain '_id' field")
 
-        latest_documents = load_documents(self._storage_name)
+        latest_documents = load_documents(self._storage_name, self._data_dir)
 
         if _id not in latest_documents:
             raise KeyError(f"Document with _id '{_id}' not found")
@@ -127,7 +137,11 @@ class Collection:
 
         documents_copy[_id] = updated_document
 
-        save_documents(self._storage_name, documents_copy)
+        save_documents(
+            self._storage_name,
+            documents_copy,
+            self._data_dir
+        )
         self._documents = documents_copy
 
         return copy.deepcopy(updated_document)
@@ -139,7 +153,7 @@ class Collection:
         if not _id:
             raise ValueError("Document _id cannot be empty")
 
-        latest_documents = load_documents(self._storage_name)
+        latest_documents = load_documents(self._storage_name, self._data_dir)
 
         if _id not in latest_documents:
             raise KeyError(f"Document with _id '{_id}' not found")
@@ -147,13 +161,17 @@ class Collection:
         documents_copy = latest_documents.copy()
         del documents_copy[_id]
 
-        save_documents(self._storage_name, documents_copy)
+        save_documents(
+            self._storage_name,
+            documents_copy,
+            self._data_dir
+        )
         self._documents = documents_copy
 
     def find(self, query):
         validate_query(query)
 
-        latest_documents = load_documents(self._storage_name)
+        latest_documents = load_documents(self._storage_name, self._data_dir)
         self._documents = latest_documents
 
         matching_documents = []

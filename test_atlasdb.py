@@ -2,7 +2,7 @@ import os
 import shutil
 import tempfile
 import unittest
-
+from pathlib import Path
 from atlasdb import AtlasDB
 
 
@@ -110,6 +110,128 @@ class TestAtlasDB(unittest.TestCase):
 
         self.assertIs(users_lower, users_upper)
 
+    def test_default_data_directory_is_cwd_data(self):
+        users = self.db.collection("users")
+        users.insert_document({"name": "Zaid"})
+
+        expected_path = os.path.join(
+            self._temp_dir,
+            "data",
+            "users.json"
+        )
+
+        self.assertTrue(os.path.isfile(expected_path))
+
+
+    def test_custom_data_directory_accepts_path_objects(self):
+        data_dir = Path(self._temp_dir) / "custom-data"
+        db = AtlasDB(data_dir=data_dir)
+
+        users = db.collection("users")
+        document_id = users.insert_document({"name": "Sara"})
+
+        self.assertTrue((data_dir / "users.json").is_file())
+
+        reopened_db = AtlasDB(data_dir=data_dir)
+
+        self.assertEqual(
+            reopened_db.collection("users")
+            .retrieve_document(document_id)["name"],
+            "Sara"
+        )
+
+
+    def test_relative_data_directory_is_pinned_at_construction(self):
+        db = AtlasDB(data_dir="pinned-data")
+
+        expected_path = os.path.join(
+            self._temp_dir,
+            "pinned-data",
+            "users.json"
+        )
+
+        other_dir = tempfile.mkdtemp()
+
+        try:
+            os.chdir(other_dir)
+
+            db.collection("users").insert_document({"name": "Zaid"})
+
+            self.assertTrue(os.path.isfile(expected_path))
+
+            self.assertFalse(
+                os.path.exists(
+                    os.path.join(other_dir, "pinned-data")
+                )
+            )
+
+        finally:
+            os.chdir(self._temp_dir)
+            shutil.rmtree(other_dir, ignore_errors=True)
+
+
+    def test_empty_data_directory_is_rejected(self):
+        with self.assertRaises(ValueError):
+            AtlasDB(data_dir="")
+
+
+    def test_invalid_data_directory_type_is_rejected(self):
+        with self.assertRaises(TypeError):
+            AtlasDB(data_dir=None)
+
+
+    def test_list_collections_discovers_persisted_collections(self):
+        self.db.collection("Users").insert_document({"name": "Zaid"})
+        self.db.collection("products").insert_document({"name": "Keyboard"})
+
+        reopened_db = AtlasDB()
+
+        self.assertEqual(
+            reopened_db.list_collections(),
+            ["products", "users"]
+        )
+
+
+    def test_list_collections_excludes_unpersisted_collections(self):
+        self.db.collection("empty_collection")
+
+        self.assertEqual(
+            self.db.list_collections(),
+            []
+        )
+
+    def test_separate_database_instances_share_custom_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            writer_db = AtlasDB(data_dir=directory)
+
+            users = writer_db.collection("Users")
+
+            document_id = users.insert_document({
+                "name": "Zaid",
+                "age": 17
+            })
+
+            reader_db = AtlasDB(data_dir=directory)
+
+            self.assertEqual(
+                reader_db.list_collections(),
+                ["users"]
+            )
+
+            reopened_users = reader_db.collection("users")
+
+            document = reopened_users.retrieve_document(document_id)
+
+            self.assertEqual(document["name"], "Zaid")
+            self.assertEqual(document["age"], 17)
+            self.assertEqual(document["_id"], document_id)
+
+            users.update_document(document_id, {"age": 18})
+
+            self.assertEqual(
+                reopened_users.retrieve_document(document_id)["age"],
+                18
+            )
 
 if __name__ == "__main__":
     unittest.main()

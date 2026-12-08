@@ -2,6 +2,22 @@
 
 All notable changes to AtlasDB are documented here.
 
+## [Unreleased]
+
+### Added
+- Configurable database storage directories through `AtlasDB(data_dir=...)`.
+- Support for string and path-like storage directory arguments.
+- Database directory resolution at `AtlasDB` construction time.
+- Persisted collection discovery through `AtlasDB.list_collections()`.
+- Centralized collection-name validation and normalization in `collection_names.py`.
+
+### Tests
+- Added tests for default and custom database directories.
+- Added tests for relative directory resolution.
+- Added tests for persisted collection discovery.
+- Added tests for invalid collection filenames and filesystem errors.
+- Added integration coverage for sequential persistence across separate database instances.
+
 ## [1.0.0] - 2026-12-07
 
 First stable V1 release.
